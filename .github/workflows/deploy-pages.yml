@@ -1,0 +1,69 @@
+name: Deploy to GitHub Pages
+
+# GitHub Pages is static hosting, so this publishes the Flask templates
+# as a static site: home.html becomes the landing page and the other
+# templates become plain pages with relative links. The committed
+# Flask app stays untouched for server deployment (Railway/Render).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build static site from templates
+        run: |
+          mkdir -p site
+          cp templates/home.html site/index.html
+          cp templates/dashboard.html site/dashboard.html
+          cp templates/cctv.html site/cctv.html
+          cp templates/manual.html site/manual.html
+          cp templates/nlp.html site/nlp.html
+          cp -r static site/static
+          # Flask route links -> static page links (relative, so the
+          # /IndustrialSafetyAI/ Pages subpath works)
+          sed -i \
+            -e 's|href="/sif-analyzer"|href="nlp.html"|g' \
+            -e 's|href="/manual-analysis"|href="manual.html"|g' \
+            -e 's|href="/cctv"|href="cctv.html"|g' \
+            -e 's|href="/dashboard"|href="dashboard.html"|g' \
+            -e 's|href="/demo"|href="dashboard.html"|g' \
+            -e 's|href="/"|href="dashboard.html"|g' \
+            -e 's|src="/static/|src="static/|g' \
+            -e 's|href="/static/|href="static/|g' \
+            site/*.html
+          # Jinja url_for('static', ...) -> relative static path, if used
+          sed -i -E "s/\{\{ *url_for\('static', *filename='([^']+)'\) *\}\}/static\/\1/g" site/*.html
+          sed -i -E 's/\{\{ *url_for\("static", *filename="([^"]+)"\) *\}\}/static\/\1/g' site/*.html
+          ls -R site
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
